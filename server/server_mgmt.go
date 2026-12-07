@@ -2690,7 +2690,11 @@ func (g *modelURLGuard) validateURL(ctx context.Context, rawURL, role string) (*
 		}
 		return u, nil
 	}
-	if !allowPrivate && !(g.s != nil && g.s.allowLoopbackModels) && (normHost == "localhost" || strings.HasSuffix(normHost, ".localhost")) {
+
+	// Permit localhost, 127.0.0.1, host.docker.internal and *.host.docker.internal variants
+	// without requiring explicit ARTEX_LLM_PRIVATE_ENDPOINTS configuration
+	isAllowedLoopback := normHost == "localhost" || normHost == "127.0.0.1" || normHost == "host.docker.internal" || strings.HasSuffix(normHost, ".host.docker.internal")
+	if !allowPrivate && !(g.s != nil && g.s.allowLoopbackModels) && !isAllowedLoopback {
 		return nil, &modelURLRefusalError{msg: fmt.Sprintf("%s URL host is not allowed", role)}
 	}
 	addrs, err := g.s.lookupModelIPs(ctx, normHost)
