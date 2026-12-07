@@ -878,7 +878,7 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		"AttachStderr": true,
 		"Tty":          false,
 		"User":         fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-		"WorkingDir":   req.Workdir,
+		"WorkingDir":   "/workspace", // Always /workspace since that's where the task dir is mounted
 		"Env":          envList,
 		"Cmd":          wrappedArgv,
 	})

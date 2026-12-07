@@ -75,6 +75,14 @@ var (
 // ExecRequest is the request body for POST /v1/tasks/{id}/exec.
 type ExecRequest struct {
 	Argv         []string          `json:"argv"`
+	// Workdir is the working directory inside the container where the command should run. It
+	// must be an absolute path inside the container. In sandbox mode, this must be /workspace
+	// or a subdirectory under it (e.g., /workspace/i1). The path is resolved relative to the
+	// container's filesystem where the task directory is mounted at /workspace.
+	// Note: When using Docker, the container's exec API WorkingDir must match the actual mount
+	// structure. The task directory is mounted to /workspace, so only paths under /workspace
+	// that exist in the container should be used. The Docker backend enforces /workspace at the
+	// API level to avoid bind-mount mismatches.
 	Workdir      string            `json:"workdir,omitempty"`
 	TimeoutMS    int               `json:"timeout_ms,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
