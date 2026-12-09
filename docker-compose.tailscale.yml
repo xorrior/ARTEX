@@ -1,0 +1,61 @@
+# Tailscale overlay — gives the Docker VM a direct tailnet interface so that
+# ALL containers (including dynamically-created worker and egress-proxy
+# containers) can reach Tailscale CGNAT addresses (100.64.0.0/10).
+#
+# Layer it over the base file (and optionally the Desktop overlay):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.desktop.yml \
+#                  -f docker-compose.tailscale.yml up -d        # macOS / Windows
+#
+# How it works: on Docker Desktop for macOS/Windows, containers run inside a
+# Linux VM. The VM's network stack is shared by every container, but it has no
+# path to the host's Tailscale interface — host.docker.internal is a userspace
+# proxy, not a real IP router.
+#
+# This overlay runs Tailscale with `network_mode: host`, which places it in the
+# VM's own network namespace (not on a bridge network). Tailscale adds a
+# tailscale0/tun interface and routes directly to the VM's routing table, so
+# every container on every Docker network can reach tailnet hosts natively — no
+# per-container route injection or proxy chaining required.
+#
+# The Tailscale node is a separate identity from your host's Tailscale. It
+# appears as "artex-docker" (or TS_HOSTNAME) in your tailnet admin console.
+#
+# Prerequisites:
+#   1. Generate a pre-authentication key in the Tailscale admin console
+#      (Settings > Keys > Generate auth key). An ephemeral, reusable key works
+#      well; a non-ephemeral key if you want the node to persist.
+#   2. Add the key to .env:
+#        TS_AUTHKEY=tskey-auth-...
+#   3. Ensure the task scope in ARTEX includes the Tailscale IPs or CIDRs your
+#      agents need to reach (e.g. 100.89.143.0/24). The egress proxy enforces
+#      the scope allowlist — traffic to Tailscale IPs is blocked unless scoped.
+#
+# State is persisted in a named volume so re-auth is not needed on restart.
+# The route does NOT require a Docker Desktop restart — it takes effect as soon
+# as the container is healthy.
+
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    hostname: artex-docker
+    network_mode: host
+    privileged: true
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:?Generate a Tailscale pre-auth key and set TS_AUTHKEY in .env}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_EXTRA_ARGS=${TS_EXTRA_ARGS:---hostname=artex-docker}
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - /dev/net/tun:/dev/net/tun
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  tailscale-state:
