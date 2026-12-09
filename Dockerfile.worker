@@ -17,13 +17,47 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
       bash ca-certificates curl dnsutils git iputils-ping jq netcat-openbsd \
-      nmap openssh-client perl python3 procps; \
+      nmap openssh-client perl python3 python3-pip python3-venv procps \
+      ruby ruby-dev build-essential libssl-dev; \
     rm -rf /var/lib/apt/lists/*; \
     groupadd -g 10001 exec; \
     useradd -u 10001 -g 10001 -d /home/exec -m -s /bin/bash exec; \
     mkdir -p /workspace /home/exec; \
     chown -R 10001:10001 /workspace /home/exec; \
     find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+
+# --------------------------------------------------------------------------- impacket + evil-winrm
+# Impacket: Python offensive toolkit (secretsdump, psexec, wmiexec, etc.)
+# Evil-WinRM: Ruby-based WinRM shell for Windows targets
+RUN set -eux; \
+    pip install --break-system-packages --no-cache-dir impacket; \
+    gem install --no-document evil-winrm; \
+    rm -rf /root/.cache /root/.bundle
+
+# --------------------------------------------------------------------------- Go toolchain
+# Pinned Go version — available for compiling offensive tooling at runtime.
+ARG GO_VERSION=1.23.4
+RUN set -eux; \
+    ARCH="$(dpkg --print-architecture)"; \
+    curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" \
+      | tar -C /usr/local -xz; \
+    ln -s /usr/local/go/bin/go /usr/local/bin/go; \
+    ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt; \
+    go version
+
+# --------------------------------------------------------------------------- Rust toolchain
+# Minimal Rust install — available for compiling offensive tooling at runtime.
+# Installed system-wide so the exec user can use it.
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo
+RUN set -eux; \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+      | sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path; \
+    chmod -R a+rX /usr/local/rustup /usr/local/cargo; \
+    ln -s /usr/local/cargo/bin/cargo /usr/local/bin/cargo; \
+    ln -s /usr/local/cargo/bin/rustc /usr/local/bin/rustc; \
+    rustc --version; \
+    cargo --version
 
 # artex-runner sets PYTHONPYCACHEPREFIX to this directory so Python never reads
 # a __pycache__ shipped inside /workspace. Prebuilding the system modules here
@@ -43,11 +77,16 @@ RUN chmod 0755 /usr/local/bin/nmap
 COPY wordlists/ /opt/wordlists/
 RUN chmod -R a+rX /opt/wordlists
 
+# Strip setuid/setgid after all package installs (security hardening).
+RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+
 USER 10001:10001
 WORKDIR /workspace
 ENV HOME=/home/exec \
     LANG=C.UTF-8 \
     TERM=xterm \
     WORDLISTS_DIR=/opt/wordlists \
-    FFUF_WORDLISTS_DIR=/opt/wordlists
+    FFUF_WORDLISTS_DIR=/opt/wordlists \
+    GOPATH=/home/exec/go \
+    PATH="/usr/local/cargo/bin:/usr/local/go/bin:/home/exec/go/bin:${PATH}"
 CMD ["sleep", "infinity"]
